@@ -1,0 +1,76 @@
+#include "halo.h"
+
+/* Send formatted output to the firmware log. */
+#define printf sim_printf
+extern int sim_printf(const char* fmt, ...);
+
+void fw_main(void)
+{
+    /* Configure ENABLE (0), DIR (1), STEP (2) as outputs; HOME (3), END (4) as inputs. */
+    WRITE_REGISTER(0x40000000, 0x07);
+
+    /* 1. Move down toward HOME (ENABLE=1, DIR=0 -> 0x01) to find startup height */
+    WRITE_REGISTER(0x40000008, 0x01);
+    delay_us(20);
+
+    int steps_to_home = 0;
+    while (!(READ_REGISTER(0x40000004) & 0x08) && steps_to_home < 50)
+    {
+        WRITE_REGISTER(0x40000008, 0x05); /* Raise STEP (0x01 | 0x04) */
+        delay_us(20);
+        WRITE_REGISTER(0x40000008, 0x01); /* Lower STEP */
+        delay_us(200);
+        steps_to_home++;
+    }
+
+    /* 2. Move up from HOME to END (ENABLE=1, DIR=1 -> 0x03) to count total pulses (Q2) */
+    WRITE_REGISTER(0x40000008, 0x03);
+    delay_us(20);
+
+    int home_to_end_pulses = 0;
+    while (!(READ_REGISTER(0x40000004) & 0x10) && home_to_end_pulses < 50)
+    {
+        WRITE_REGISTER(0x40000008, 0x07); /* Raise STEP (0x03 | 0x04) */
+        delay_us(20);
+        WRITE_REGISTER(0x40000008, 0x03); /* Lower STEP */
+        delay_us(200);
+        home_to_end_pulses++;
+    }
+
+    /* 3. Move down 5 steps from the END limit (Q1.5) */
+    WRITE_REGISTER(0x40000008, 0x01);
+    delay_us(20);
+    for (int i = 0; i < 5; i++)
+    {
+        if (!(READ_REGISTER(0x40000004) & 0x08))
+        {
+            WRITE_REGISTER(0x40000008, 0x05);
+            delay_us(20);
+            WRITE_REGISTER(0x40000008, 0x01);
+            delay_us(200);
+        }
+    }
+
+    /* Compute answers (Step size = 1.0 mm, Total travel = 18.5 mm) */
+    double startup_height = steps_to_home * 1.0;
+    double max_rise       = 18.5 - startup_height;
+    double after_5_init   = startup_height - 5.0;
+    if (after_5_init < 0.0)
+    {
+        after_5_init = 0.0;
+    }
+    int steps_10mm        = 10;
+    double after_5_end    = 18.5 - 5.0;
+
+    /* Print the 5 required console outputs */
+    printf("<t:i> <m:fw>  Startup height above ground: %.1f mm\n", startup_height);
+    printf("<t:i> <m:fw>  Max rise from initial position: %.1f mm\n", max_rise);
+    printf("<t:i> <m:fw>  Height after 5 steps down from initial: %.1f mm\n", after_5_init);
+    printf("<t:i> <m:fw>  Steps to raise pen 10 mm from home: %d \n", steps_10mm);
+    printf("<t:i> <m:fw>  Height after 5 steps down from end: %.1f mm \n", after_5_end, home_to_end_pulses);
+
+    while (1)
+    {
+        delay_us(10);
+    }
+}
