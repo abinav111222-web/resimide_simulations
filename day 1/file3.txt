@@ -1,0 +1,41 @@
+WRITE_REGISTER(0x40000000, 0x07);
+
+    unsigned int gpio_out = 0x3;
+    WRITE_REGISTER(0x40000008, gpio_out);
+
+    unsigned int reg_value = 0;
+
+    /* Stepper Motor Movement */
+    for (int i = 0; i < 1000; i++)
+    {
+        WRITE_REGISTER(0x40000008, gpio_out | 0x4);
+        delay_us(20);
+
+        WRITE_REGISTER(0x40000008, gpio_out);
+        delay_us(200);
+
+        reg_value = READ_REGISTER(0x40000004);
+
+        printf("register value:0x%x\n", reg_value);
+
+        if (reg_value & 0x10)
+        {
+            gpio_out &= ~0x2;
+            WRITE_REGISTER(0x40000008, gpio_out);
+        }
+        else if (reg_value & 0x08)
+        {
+            gpio_out |= 0x2;
+            WRITE_REGISTER(0x40000008, gpio_out);
+            break;
+        }
+    }
+
+    printf("Executing SCARA Square Trajectory Test\n");
+
+    /* Continuous Square Trajectory */
+    while (1)
+    {
+        draw_square(5.5, 12.5, 6.0, 20);
+    }
+}
